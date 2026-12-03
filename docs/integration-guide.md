@@ -218,7 +218,7 @@ let openID4VP = OpenID4VP(
 | Parameter                                   | Type                     | Default                                                    | Purpose                                                       |
 |---------------------------------------------|--------------------------|------------------------------------------------------------|---------------------------------------------------------------|
 | `vpFormatsSupported`                        | `[VPFormatType]`         | `[ldp_vc, mso_mdoc, dc_sd_jwt]`                            | Verifiable Presentation formats your wallet supports          |
-| `clientIdPrefixesSupported`                 | `[ClientIdPrefix]`       | `[.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash]` | Client ID prefix types your wallet can authenticate (`.preRegistered`, `.redirectUri`, `.decentralizedIdentifier`, `.x509Hash`) |
+| `clientIdPrefixesSupported`                 | `[ClientIdPrefix]`       | `[.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash, .x509SanDns]` | Client ID prefix types your wallet can authenticate (`.preRegistered`, `.redirectUri`, `.decentralizedIdentifier`, `.x509Hash`, `.x509SanDns`) |
 | `requestObjectSigningAlgValuesSupported`    | `[SignatureAlgorithm]?`  | `[.edDsa, .es256]`                                         | Signature algorithms accepted when validating signed requests. Supported values are `.edDsa` (Ed25519 keys) and `.es256` (P-256 keys) |
 | `authorizationEncryptionAlgValuesSupported` | `[EncryptionAlgorithm]?` | `[.ecdhES]`                                                | Supported key management algorithms for encryption            |
 | `authorizationEncryptionEncValuesSupported` | `[EncryptionMethod]?`    | `[.a256GCM]`                                               | Supported content encryption methods                          |
@@ -226,7 +226,7 @@ let openID4VP = OpenID4VP(
 | `isPresentationDefinitionUriSupported`      | `Bool`                   | `true`                                                     | Whether wallet can resolve presentation definitions from URIs |
 | `trustedVerifiers`                          | `[Verifier]`             | `[]`                                                       | Pre-configured trusted verifiers                              |
 | `validateTrustedVerifier`                   | `Bool`                   | `true`                                                     | Whether to validate pre-registered verifiers                  |
-| `verifierTrustAnchors`                      | `[String]`               | `[]`                                                       | CA certificates, each the standard base64 DER encoding used in `x5c`, that the certificate chain of an `x509_hash` Verifier must validate to. With none configured, `x509_hash` requests are rejected |
+| `verifierTrustAnchors`                      | `[String]`               | `[]`                                                       | CA certificates, each the standard base64 DER encoding used in `x5c`, that the certificate chain of an `x509_hash` or `x509_san_dns` Verifier must validate to. With none configured, `x509_hash` and `x509_san_dns` requests are rejected |
 
 ### Configuring Trusted Verifiers
 
@@ -352,6 +352,7 @@ This method:
 - For `pre-registered` clients: validates against `WalletConfig.trustedVerifiers`
 - Can be disabled by setting `WalletConfig.validateTrustedVerifier` to `false` in wallet config
 - For `x509_hash` clients: the `x5c` certificate chain must validate to one of `WalletConfig.verifierTrustAnchors` (signatures, validity periods and CA constraints). `validateTrustedVerifier` does not turn this off
+- For `x509_san_dns` clients (draft 23 and 1.0 requests): the DNS name in the client_id must equal a `dNSName` Subject Alternative Name of the leaf certificate in `x5c` (case-insensitive; wildcard entries and the Common Name are not matched), the certificate chain is validated as for `x509_hash`, and the `response_uri` must be an `https` URI whose host is that DNS name. On success, `AuthorizationRequest.certIdentity` holds the Verifier identity read from the certificate (`verifiedDnsName`, `organization`, `commonName`, `validUntil`), encoded as `cert_identity` (`verified_dns_name`, `organization`, `common_name`, `valid_until`); it is `nil` for other prefixes
 
 ```swift
 let authorizationRequest: AuthorizationRequest = try await openID4VP.authenticateVerifier(

@@ -129,6 +129,14 @@ class AuthorizationRequestUtilsTests : XCTestCase {
         XCTAssertEqual(result4, "decentralized_identifier")
     }
     
+    func testX509SanDnsClientIdIsSplitIntoItsPrefixAndDnsName() throws {
+        let clientId = "x509_san_dns:verifier.example.com"
+
+        XCTAssertEqual("x509_san_dns", try extractClientIdPrefix(authorizationRequestParams: [AuthorizationRequestFieldConstants.clientId: clientId]))
+        XCTAssertEqual("verifier.example.com", extractClientIdPartOnly(clientId))
+        XCTAssertEqual(.v1, findSpecVersionUsingClientId(clientId: clientId, clientIdPrefix: ClientIdPrefix.x509SanDns.rawValue, trustedVerifiers: [], checkSpecVersionInPreRegisteredList: true))
+    }
+
     func testFindSpecVersionUsingClientId(){
         let result1 = findSpecVersionUsingClientId(clientId: "decentralized_identifier:did:example#1", clientIdPrefix: ClientIdPrefix.decentralizedIdentifier.rawValue,  trustedVerifiers: [], checkSpecVersionInPreRegisteredList: true)
         let result3 = findSpecVersionUsingClientId(clientId: "did:example#1", clientIdPrefix: ClientIdScheme.did.rawValue, trustedVerifiers: [], checkSpecVersionInPreRegisteredList: true)

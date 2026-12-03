@@ -30,6 +30,8 @@ class X509HashPrefixAuthorizationRequestHandlerTests: XCTestCase {
 
         XCTAssertTrue(authorizationRequest is AuthorizationDcqlRequest)
         XCTAssertEqual(verifier.clientId, authorizationRequest.clientId)
+        // the certificate identity is set for x509_san_dns only
+        XCTAssertNil(authorizationRequest.certIdentity)
     }
 
     func testShouldProcessAValidRequestPassedByReferenceWithRequestUriMethodPost() async throws {
@@ -744,7 +746,7 @@ enum X509HashTestData {
         return TestCertificateAuthority(certificate: certificate, privateKey: privateKey, issuer: issuer)
     }
 
-    // keyUsage nil leaves the key usage extension out
+    // keyUsage nil leaves the key usage extension out, and subjectAlternativeNames nil the SAN extension
     static func createVerifierCredential(
         keyType: VerifierKeyType = .p256,
         organization: String = "Demo Bank",
@@ -752,7 +754,8 @@ enum X509HashTestData {
         notValidBefore: Date = Date() - X509HashTestData.dayInSeconds,
         notValidAfter: Date = Date() + 365 * X509HashTestData.dayInSeconds,
         issuer: TestCertificateAuthority = X509HashTestData.rootCertificateAuthority,
-        keyUsage: KeyUsage? = KeyUsage(digitalSignature: true)
+        keyUsage: KeyUsage? = KeyUsage(digitalSignature: true),
+        subjectAlternativeNames: SubjectAlternativeNames? = nil
     ) -> X509VerifierCredential {
         let (publicKey, signingKey) = generateVerifierKey(keyType)
         let certificate = createLeafCertificate(
@@ -762,7 +765,8 @@ enum X509HashTestData {
             issuerPrivateKey: issuer.privateKey,
             notValidBefore: notValidBefore,
             notValidAfter: notValidAfter,
-            keyUsage: keyUsage
+            keyUsage: keyUsage,
+            subjectAlternativeNames: subjectAlternativeNames
         )
         return X509VerifierCredential(
             certificate: certificate,
@@ -794,12 +798,16 @@ enum X509HashTestData {
         ]
     }
 
-    static func requestObjectPayload(clientId: String, walletNonce: String? = nil) -> [String: Any] {
+    static func requestObjectPayload(
+        clientId: String,
+        walletNonce: String? = nil,
+        responseUri: String = "https://mock-verifier.com/response-uri"
+    ) -> [String: Any] {
         var payload: [String: Any] = [
             "client_id": clientId,
             "response_type": "vp_token",
             "response_mode": "direct_post",
-            "response_uri": "https://mock-verifier.com/response-uri",
+            "response_uri": responseUri,
             "nonce": "VbRRB/LTxLiXmVNZuyMO8A==",
             "state": "+mRQe1d6pBoJqF6Ab28klg==",
             "dcql_query": [
@@ -848,7 +856,8 @@ enum X509HashTestData {
         issuerPrivateKey: P256.Signing.PrivateKey,
         notValidBefore: Date,
         notValidAfter: Date,
-        keyUsage: KeyUsage?
+        keyUsage: KeyUsage?,
+        subjectAlternativeNames: SubjectAlternativeNames? = nil
     ) -> Certificate {
         return try! Certificate(
             version: .v3,
@@ -863,6 +872,9 @@ enum X509HashTestData {
                 Critical(BasicConstraints.notCertificateAuthority)
                 if let keyUsage = keyUsage {
                     Critical(keyUsage)
+                }
+                if let subjectAlternativeNames = subjectAlternativeNames {
+                    subjectAlternativeNames
                 }
             },
             issuerPrivateKey: .init(issuerPrivateKey)

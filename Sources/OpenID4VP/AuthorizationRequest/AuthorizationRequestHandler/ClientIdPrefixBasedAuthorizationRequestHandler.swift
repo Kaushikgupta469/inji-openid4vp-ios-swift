@@ -11,6 +11,8 @@ protocol AbstractMethodsForClientIdPrefixBasedAuthorizationRequestHandler {
     /// Validates the authenticity of the client identifier.
     /// For example, ensures that a client claiming to use a specific prefix is actually authorized or trusted.
     func validateClientAuthenticity() throws
+    /// Verifier identity read from its authenticated certificate; nil for prefixes that carry none
+    func certIdentity() -> CertIdentity?
 }
 
 extension AbstractMethodsForClientIdPrefixBasedAuthorizationRequestHandler {
@@ -19,6 +21,10 @@ extension AbstractMethodsForClientIdPrefixBasedAuthorizationRequestHandler {
     }
     
     func validateClientAuthenticity() throws {}
+
+    func certIdentity() -> CertIdentity? {
+        return nil
+    }
 }
 
 class ClientIdPrefixBasedAuthorizationRequestHandlerBaseClass  {
@@ -69,7 +75,9 @@ class ClientIdPrefixBasedAuthorizationRequestHandlerBaseClass  {
         if let dispatchInfo = self.responseDispatchInfo {
             setResponseDispatchInfo(dispatchInfo)
         }
-        return self.createAuthorizationRequest()
+        let authorizationRequest = self.createAuthorizationRequest()
+        authorizationRequest.certIdentity = delegate.certIdentity()
+        return authorizationRequest
     }
     
     func prepareDispatchInfo() throws {

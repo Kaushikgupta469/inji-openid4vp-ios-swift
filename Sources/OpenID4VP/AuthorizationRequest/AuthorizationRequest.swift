@@ -9,6 +9,8 @@ public class AuthorizationRequest: Encodable {
     public let nonce: String
     public let walletNonce: String?
     public let state: String?
+    /// Verifier identity from its validated X.509 certificate; nil for Client Identifier Prefixes that carry none
+    public internal(set) var certIdentity: CertIdentity?
     
     static let className: String = String(describing: AuthorizationRequest.self)
     
@@ -21,6 +23,7 @@ public class AuthorizationRequest: Encodable {
         case nonce
         case walletNonce = "wallet_nonce"
         case state
+        case certIdentity = "cert_identity"
     }
     
     init(
@@ -53,6 +56,7 @@ public class AuthorizationRequest: Encodable {
         try container.encode(nonce, forKey: .nonce)
         try container.encodeIfPresent(walletNonce, forKey: .walletNonce)
         try container.encodeIfPresent(state, forKey: .state)
+        try container.encodeIfPresent(certIdentity, forKey: .certIdentity)
     }
     
     

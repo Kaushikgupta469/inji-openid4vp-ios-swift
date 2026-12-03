@@ -188,7 +188,7 @@ struct WalletConfigDefaults {
     ]
     
     @usableFromInline
-    static let clientIdPrefixesSupported: [ClientIdPrefix] = [.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash]
+    static let clientIdPrefixesSupported: [ClientIdPrefix] = [.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash, .x509SanDns]
     
     @usableFromInline
     static let requestObjectSigningAlgValuesSupported: [SignatureAlgorithm] = [.edDsa, .es256]
