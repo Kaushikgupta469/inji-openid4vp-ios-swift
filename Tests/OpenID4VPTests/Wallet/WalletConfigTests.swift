@@ -83,12 +83,13 @@ final class WalletConfigTests: XCTestCase {
         XCTAssertEqual(config.responseTypesSupported, WalletConfigDefaults.responseTypesSupported)
         XCTAssertEqual(config.isPresentationDefinitionUriSupported, WalletConfigDefaults.presentationDefinitionUriSupported)
         XCTAssertEqual(config.trustedVerifiers.map { $0.clientId }, WalletConfigDefaults.trustedVerifiers.map { $0.clientId })
+        XCTAssertFalse(config.skipResponseUriHostMatch)
     }
 
     // MARK: - WalletConfigDefaults
 
     func testWalletConfigDefaultValues() {
-        XCTAssertEqual(WalletConfigDefaults.clientIdPrefixesSupported, [.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash])
+        XCTAssertEqual(WalletConfigDefaults.clientIdPrefixesSupported, [.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash, .x509SanDns])
         XCTAssertEqual(WalletConfigDefaults.requestObjectSigningAlgValuesSupported, [.edDsa, .es256])
         XCTAssertEqual(WalletConfigDefaults.authorizationEncryptionAlgValuesSupported, [.ecdhES])
         XCTAssertEqual(WalletConfigDefaults.authorizationEncryptionEncValuesSupported, [.a256GCM])
@@ -256,7 +257,8 @@ final class WalletConfigTests: XCTestCase {
             "trusted_verifiers",
             "vp_formats_supported",
             "validate_trusted_verifier",
-            "verifier_trust_anchors"
+            "verifier_trust_anchors",
+            "skip_response_uri_host_match"
         ].sorted())
     }
 
@@ -542,12 +544,24 @@ final class WalletConfigTests: XCTestCase {
         XCTAssertEqual(schemes, ["pre-registered"])
     }
 
-    func testToClientIdSchemeRejectsX509HashAsUnsupported() throws {
+    func testToWalletMetadataDraft23LeavesOutX509HashAndX509SanDns() throws {
+        let metadata = try makeConfig(clientIdPrefixes: [.preRegistered, .x509Hash, .x509SanDns, .decentralizedIdentifier]).toWalletMetadata(specVersion: .draft23)
+        let schemes = try XCTUnwrap(metadata[WalletMetadataConstants.clientIdSchemesSupported] as? [String])
+        XCTAssertEqual(schemes, ["pre-registered", "did"])
+    }
+
+    func testToClientIdSchemeRejectsX509HashAndX509SanDnsAsUnsupported() throws {
         XCTAssertEqual(try ClientIdPrefix.toClientIdScheme(.preRegistered), "pre-registered")
         XCTAssertEqual(try ClientIdPrefix.toClientIdScheme(.redirectUri), "redirect_uri")
         XCTAssertEqual(try ClientIdPrefix.toClientIdScheme(.decentralizedIdentifier), "did")
-        XCTAssertThrowsError(try ClientIdPrefix.toClientIdScheme(.x509Hash)) { error in
-            XCTAssertTrue(error is InvalidData)
+        for clientIdPrefix in [ClientIdPrefix.x509Hash, .x509SanDns] {
+            XCTAssertThrowsError(try ClientIdPrefix.toClientIdScheme(clientIdPrefix)) { error in
+                XCTAssertTrue(error is InvalidData)
+                XCTAssertEqual(
+                    (error as? OpenID4VPException)?.message,
+                    "client_id_scheme is not supported for client_id_prefix \(clientIdPrefix.rawValue)"
+                )
+            }
         }
     }
 
@@ -555,6 +569,35 @@ final class WalletConfigTests: XCTestCase {
         let metadata = try makeConfig(clientIdPrefixes: [.decentralizedIdentifier, .x509Hash]).toWalletMetadata(specVersion: .v1)
         let prefixes = try XCTUnwrap(metadata[WalletMetadataConstants.clientIdPrefixesSupported] as? [String])
         XCTAssertEqual(prefixes, ["decentralized_identifier", "x509_hash"])
+    }
+
+    func testToWalletMetadataV1ListsX509SanDns() throws {
+        let metadata = try makeConfig(clientIdPrefixes: [.x509Hash, .x509SanDns]).toWalletMetadata(specVersion: .v1)
+        let prefixes = try XCTUnwrap(metadata[WalletMetadataConstants.clientIdPrefixesSupported] as? [String])
+        XCTAssertEqual(prefixes, ["x509_hash", "x509_san_dns"])
+    }
+
+    func testDecodesX509SanDnsPrefix() throws {
+        let json = """
+        {
+          "client_id_prefixes_supported": ["pre-registered", "x509_hash", "x509_san_dns"]
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(WalletConfig.self, from: json)
+
+        XCTAssertEqual(decoded.clientIdPrefixesSupported, [.preRegistered, .x509Hash, .x509SanDns])
+    }
+
+    func testDefaultConfigAdvertisesTheX509PrefixesOnlyInThe1_0WalletMetadata() throws {
+        let v1Metadata = try WalletConfig().toWalletMetadata(specVersion: .v1)
+        let prefixes = try XCTUnwrap(v1Metadata[WalletMetadataConstants.clientIdPrefixesSupported] as? [String])
+        XCTAssertTrue(prefixes.contains("x509_hash"))
+        XCTAssertTrue(prefixes.contains("x509_san_dns"))
+
+        let draft23Metadata = try WalletConfig().toWalletMetadata(specVersion: .draft23)
+        let schemes = try XCTUnwrap(draft23Metadata[WalletMetadataConstants.clientIdSchemesSupported] as? [String])
+        XCTAssertEqual(schemes, ["pre-registered", "redirect_uri", "did"])
     }
 
     func testDecodesX509HashPrefixAndVerifierTrustAnchors() throws {
@@ -575,6 +618,14 @@ final class WalletConfigTests: XCTestCase {
         let decoded = try JSONDecoder().decode(WalletConfig.self, from: "{}".data(using: .utf8)!)
 
         XCTAssertEqual(decoded.verifierTrustAnchors, [])
+    }
+
+    func testDecodesSkipResponseUriHostMatchAndDefaultsItToFalse() throws {
+        let enabled = try JSONDecoder().decode(WalletConfig.self, from: #"{"skip_response_uri_host_match": true}"#.data(using: .utf8)!)
+        XCTAssertTrue(enabled.skipResponseUriHostMatch)
+
+        let absent = try JSONDecoder().decode(WalletConfig.self, from: "{}".data(using: .utf8)!)
+        XCTAssertFalse(absent.skipResponseUriHostMatch)
     }
 
     func testToWalletMetadataDraft23VpFormatsUsesAlgValuesSupported() throws {

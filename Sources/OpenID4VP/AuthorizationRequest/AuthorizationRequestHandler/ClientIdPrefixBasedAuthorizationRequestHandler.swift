@@ -344,7 +344,7 @@ class ClientIdPrefixBasedAuthorizationRequestHandlerBaseClass  {
         }
     }
     
-    final func createAuthorizationRequest() -> AuthorizationRequest {
+    func createAuthorizationRequest() -> AuthorizationRequest {
         return specVersionHandler.getAuthorizationRequest(authorizationRequestParameters: authorizationRequestParameters)
     }
     
