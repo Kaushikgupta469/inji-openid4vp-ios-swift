@@ -88,8 +88,8 @@ final class WalletConfigTests: XCTestCase {
     // MARK: - WalletConfigDefaults
 
     func testWalletConfigDefaultValues() {
-        XCTAssertEqual(WalletConfigDefaults.clientIdPrefixesSupported, [.preRegistered, .redirectUri, .decentralizedIdentifier])
-        XCTAssertEqual(WalletConfigDefaults.requestObjectSigningAlgValuesSupported, [.edDsa])
+        XCTAssertEqual(WalletConfigDefaults.clientIdPrefixesSupported, [.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash])
+        XCTAssertEqual(WalletConfigDefaults.requestObjectSigningAlgValuesSupported, [.edDsa, .es256])
         XCTAssertEqual(WalletConfigDefaults.authorizationEncryptionAlgValuesSupported, [.ecdhES])
         XCTAssertEqual(WalletConfigDefaults.authorizationEncryptionEncValuesSupported, [.a256GCM])
         XCTAssertEqual(WalletConfigDefaults.responseTypesSupported, [.vp_token])
