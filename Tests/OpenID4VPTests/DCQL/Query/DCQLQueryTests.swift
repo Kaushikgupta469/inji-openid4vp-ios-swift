@@ -274,6 +274,128 @@ final class DCQLQueryTests: XCTestCase {
         }
     }
 
+    // MARK: - CredentialQuery: validation of meta
+
+    func testAcceptsEmptyMetaForEveryFormat() {
+        for format in ["mso_mdoc", "vc+sd-jwt", "dc+sd-jwt", "ldp_vc"] {
+            let json = """
+            { "id": "cred1", "format": "\(format)", "meta": {} }
+            """
+            XCTAssertNoThrow(try decode(CredentialQuery.self, from: json).validate(), format)
+        }
+    }
+
+    func testAcceptsValidRequiredMetaForEveryFormat() {
+        let testCases: [(format: String, meta: String)] = [
+            (format: "mso_mdoc", meta: #"{ "doctype_value": "org.iso.18013.5.1.mDL" }"#),
+            (format: "vc+sd-jwt", meta: #"{ "vct_values": ["https://example.com/employee"] }"#),
+            (format: "dc+sd-jwt", meta: #"{ "vct_values": ["https://example.com/employee"] }"#),
+            (format: "ldp_vc", meta: #"{ "type_values": [["VerifiableCredential", "IDCredential"]] }"#)
+        ]
+
+        for testCase in testCases {
+            let json = """
+            { "id": "cred1", "format": "\(testCase.format)", "meta": \(testCase.meta) }
+            """
+            XCTAssertNoThrow(try decode(CredentialQuery.self, from: json).validate(), testCase.format)
+        }
+    }
+
+    func testThrowErrorWhenMdocDoctypeValueIsMissingOrInvalid() {
+        let invalidMetas = [
+            #"{ "other": "x" }"#,
+            #"{ "doctype_value": "" }"#,
+            #"{ "doctype_value": " " }"#,
+            #"{ "doctype_value": 1 }"#,
+            #"{ "doctype_value": ["org.iso.18013.5.1.mDL"] }"#
+        ]
+
+        for meta in invalidMetas {
+            assertMetaIsRejected(
+                format: "mso_mdoc",
+                meta: meta,
+                expectedMessage: "meta.doctype_value must be a non-empty string for an mso_mdoc Credential Query"
+            )
+        }
+    }
+
+    func testThrowErrorWhenSdJwtVctValuesIsMissingOrInvalid() {
+        let invalidMetas = [
+            #"{ "other": "x" }"#,
+            #"{ "vct_values": [] }"#,
+            #"{ "vct_values": [" "] }"#,
+            #"{ "vct_values": [1] }"#,
+            #"{ "vct_values": "https://example.com/employee" }"#
+        ]
+
+        for format in ["vc+sd-jwt", "dc+sd-jwt"] {
+            for meta in invalidMetas {
+                assertMetaIsRejected(
+                    format: format,
+                    meta: meta,
+                    expectedMessage: "meta.vct_values must be a non-empty array of non-empty strings for a \(format) Credential Query"
+                )
+            }
+        }
+    }
+
+    func testThrowErrorWhenLdpVcTypeValuesIsMissingOrInvalid() {
+        let invalidMetas = [
+            #"{ "other": "x" }"#,
+            #"{ "type_values": [] }"#,
+            #"{ "type_values": [[]] }"#,
+            #"{ "type_values": [[" "]] }"#,
+            #"{ "type_values": ["VerifiableCredential"] }"#,
+            #"{ "type_values": "VerifiableCredential" }"#
+        ]
+
+        for meta in invalidMetas {
+            assertMetaIsRejected(
+                format: "ldp_vc",
+                meta: meta,
+                expectedMessage: "meta.type_values must be a non-empty array of non-empty string arrays for an ldp_vc Credential Query"
+            )
+        }
+    }
+
+    func testThrowErrorWhenRequiredMetaValueIsNull() {
+        let testCases: [(format: String, meta: String, expectedMessage: String)] = [
+            (format: "mso_mdoc", meta: #"{ "doctype_value": null }"#, expectedMessage: "meta.doctype_value must not be null"),
+            (format: "dc+sd-jwt", meta: #"{ "vct_values": null }"#, expectedMessage: "meta.vct_values must not be null"),
+            (format: "ldp_vc", meta: #"{ "type_values": null }"#, expectedMessage: "meta.type_values must not be null"),
+            (
+                format: "mso_mdoc",
+                meta: #"{ "doctype_value": "org.iso.18013.5.1.mDL", "vct_values": null }"#,
+                expectedMessage: "meta.vct_values must not be null"
+            )
+        ]
+
+        for testCase in testCases {
+            assertMetaIsRejected(format: testCase.format, meta: testCase.meta, expectedMessage: testCase.expectedMessage)
+        }
+    }
+
+    private func assertMetaIsRejected(
+        format: String,
+        meta: String,
+        expectedMessage: String,
+        file: StaticString = #file,
+        line: UInt = #line
+    ) {
+        let json = """
+        { "id": "cred1", "format": "\(format)", "meta": \(meta) }
+        """
+        XCTAssertThrowsError(try decode(CredentialQuery.self, from: json).validate(), "\(format) \(meta)", file: file, line: line) { error in
+            assertOpenID4VPException(
+                error,
+                expectedMessage: expectedMessage,
+                expectedCode: OpenID4VPErrorCodes.invalidRequest,
+                file: file,
+                line: line
+            )
+        }
+    }
+
     // MARK: - CredentialQuery: validation of claims
 
     func testThrowErrorWhenClaimsIsEmptyArray() throws {

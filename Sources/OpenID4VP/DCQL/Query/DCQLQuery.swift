@@ -78,6 +78,10 @@ public struct CredentialQuery: Codable {
     private let className = String(describing: CredentialQuery.self)
 
     private static let validIdPattern = #"^[a-zA-Z0-9_-]+$"#
+    private static let doctypeValueKey = "doctype_value"
+    private static let vctValuesKey = "vct_values"
+    private static let typeValuesKey = "type_values"
+    private static let requiredMetaKeys = [doctypeValueKey, vctValuesKey, typeValuesKey]
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -160,6 +164,8 @@ public struct CredentialQuery: Codable {
             throw InvalidInput(fieldPath: ["credential_query", "format"], className: className)
         }
 
+        try validateRequiredMeta()
+
         if let claims = claims {
             if claims.isEmpty {
                 throw InvalidInput(fieldPath: ["credential_query", "claims"], className: className)
@@ -204,6 +210,61 @@ public struct CredentialQuery: Codable {
                 }
             }
         }
+    }
+
+    private func validateRequiredMeta() throws {
+        if meta.isEmpty {
+            return
+        }
+
+        if let nullKey = CredentialQuery.requiredMetaKeys.first(where: { meta[$0]?.isNull == true }) {
+            throw InvalidData(message: "meta.\(nullKey) must not be null", className: className)
+        }
+
+        guard let formatType = FormatType.fromValue(format) else {
+            return
+        }
+
+        switch formatType {
+        case .mso_mdoc:
+            guard isNonBlankString(meta[CredentialQuery.doctypeValueKey]?.value) else {
+                throw InvalidData(
+                    message: "meta.\(CredentialQuery.doctypeValueKey) must be a non-empty string for an mso_mdoc Credential Query",
+                    className: className
+                )
+            }
+        case .vc_sd_jwt, .dc_sd_jwt:
+            guard isNonEmptyArray(meta[CredentialQuery.vctValuesKey]?.value, where: { isNonBlankString($0) }) else {
+                throw InvalidData(
+                    message: "meta.\(CredentialQuery.vctValuesKey) must be a non-empty array of non-empty strings for a \(format) Credential Query",
+                    className: className
+                )
+            }
+        case .ldp_vc:
+            let isValidTypeValues = isNonEmptyArray(meta[CredentialQuery.typeValuesKey]?.value) { typeValue in
+                isNonEmptyArray(typeValue, where: { isNonBlankString($0) })
+            }
+            guard isValidTypeValues else {
+                throw InvalidData(
+                    message: "meta.\(CredentialQuery.typeValuesKey) must be a non-empty array of non-empty string arrays for an ldp_vc Credential Query",
+                    className: className
+                )
+            }
+        }
+    }
+
+    private func isNonEmptyArray(_ value: Any?, where isValidElement: (Any) -> Bool) -> Bool {
+        guard let array = value as? [Any], !array.isEmpty else {
+            return false
+        }
+        return array.allSatisfy(isValidElement)
+    }
+
+    private func isNonBlankString(_ value: Any?) -> Bool {
+        guard let string = value as? String else {
+            return false
+        }
+        return !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 

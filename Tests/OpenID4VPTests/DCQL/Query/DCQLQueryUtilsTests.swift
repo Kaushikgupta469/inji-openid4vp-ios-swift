@@ -96,4 +96,53 @@ final class DCQLUtilTests: XCTestCase {
             )
         }
     }
+
+    // MARK: - Invalid format-specific meta
+
+    func testThrowErrorWhenRequiredMetaValueIsNull() {
+        let testCases: [(format: String, metaKey: String)] = [
+            (format: "mso_mdoc", metaKey: "doctype_value"),
+            (format: "dc+sd-jwt", metaKey: "vct_values"),
+            (format: "ldp_vc", metaKey: "type_values")
+        ]
+
+        for testCase in testCases {
+            let dcqlQueryAsString = """
+            {"credentials": [{"id": "cred1", "format": "\(testCase.format)", "meta": {"\(testCase.metaKey)": null}}]}
+            """
+            let dcqlQueryAsDictionary: [String: Any] = [
+                "credentials": [
+                    ["id": "cred1", "format": testCase.format, "meta": [testCase.metaKey: NSNull()]] as [String: Any]
+                ]
+            ]
+
+            for dcqlQuery in [dcqlQueryAsString, dcqlQueryAsDictionary] as [Any] {
+                XCTAssertThrowsError(try parseAndValidateDcqlQuery(["dcql_query": dcqlQuery]), testCase.format) { error in
+                    assertOpenID4VPException(
+                        error,
+                        expectedMessage: "meta.\(testCase.metaKey) must not be null",
+                        expectedCode: OpenID4VPErrorCodes.invalidRequest
+                    )
+                }
+            }
+        }
+    }
+
+    func testThrowErrorWhenNonEmptyMetaLacksRequiredKeyForItsFormat() {
+        let authorizationRequest: [String: Any] = [
+            "dcql_query": [
+                "credentials": [
+                    ["id": "cred1", "format": "vc+sd-jwt", "meta": ["other": "x"]] as [String: Any]
+                ]
+            ]
+        ]
+
+        XCTAssertThrowsError(try parseAndValidateDcqlQuery(authorizationRequest)) { error in
+            assertOpenID4VPException(
+                error,
+                expectedMessage: "meta.vct_values must be a non-empty array of non-empty strings for a vc+sd-jwt Credential Query",
+                expectedCode: OpenID4VPErrorCodes.invalidRequest
+            )
+        }
+    }
 }
