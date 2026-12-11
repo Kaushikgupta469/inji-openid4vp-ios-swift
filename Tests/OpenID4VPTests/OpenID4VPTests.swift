@@ -517,6 +517,39 @@ class OpenID4VPTests: XCTestCase {
         XCTAssertNil(recordedRequest?.requestBody?["error_description"])
     }
 
+    func testAuthenticateVerifierSendsErrorWhenMdocDoctypeValueIsNullSpecV1() async {
+        let invalidDcqlQueryRequest = createUrlEncodedAuthorizationRequest(
+            requestParams: mergeMaps(
+                authorizationRequestParamsWithValue,
+                preRegisteredSchemeClientIdParameters,
+                [
+                    AuthorizationRequestFieldConstants.responseMode: ResponseMode.directPostJwt.rawValue,
+                    AuthorizationRequestFieldConstants.dcqlQuery: #"{"credentials":[{"id":"mdl","format":"mso_mdoc","meta":{"doctype_value":null},"claims":[{"path":["org.iso.18013.5.1","family_name"]}]}]}"#,
+                    AuthorizationRequestFieldConstants.clientMetadata: clientMetadataSpecVersion1
+                ]
+            ),
+            clientIdPrefix: .preRegistered,
+            specVersion: .v1
+        )
+        mockNetworkManager.setMockResponse(for: responseUri, responseBody: "{\"message\":\"Some additional info\"}")
+
+        await XCTAssertAsyncThrowsError(
+            try await openID4VP.authenticateVerifier(urlEncodedAuthorizationRequest: invalidDcqlQueryRequest)
+        ) { error in
+            assertOpenID4VPException(
+                error,
+                expectedMessage: "meta.doctype_value must not be null",
+                expectedCode: OpenID4VPErrorCodes.invalidRequest
+            )
+        }
+
+        let recordedRequest = mockNetworkManager.recordedRequests[responseUri]
+        XCTAssertNotNil(recordedRequest)
+        XCTAssertNotNil(recordedRequest?.requestBody?["response"])
+        XCTAssertNil(recordedRequest?.requestBody?["error"])
+        XCTAssertNil(recordedRequest?.requestBody?["error_description"])
+    }
+
     func testAuthenticateVerifierSuccess_WithRedirectUriClientIdPrefix() async {
         let authorizationRequest = baseAuthRequest(
             clientId: "redirect_uri:https://example.com/iar/callback",
