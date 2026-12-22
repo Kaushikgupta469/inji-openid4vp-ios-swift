@@ -129,6 +129,58 @@ class AuthorizationRequestUtilsTests : XCTestCase {
         XCTAssertEqual(result4, "decentralized_identifier")
     }
     
+    func testX509SanDnsClientIdIsSplitIntoItsPrefixAndDnsName() throws {
+        let clientId = "x509_san_dns:verifier.example.com"
+
+        XCTAssertEqual("x509_san_dns", try extractClientIdPrefix(authorizationRequestParams: [AuthorizationRequestFieldConstants.clientId: clientId]))
+        XCTAssertEqual("verifier.example.com", extractClientIdPartOnly(clientId))
+        XCTAssertEqual(.v1, findSpecVersionUsingClientId(clientId: clientId, clientIdPrefix: ClientIdPrefix.x509SanDns.rawValue, trustedVerifiers: [], checkSpecVersionInPreRegisteredList: true))
+    }
+
+    func testClientIdWithAKnownPrefixAndAnEmptyValueKeepsItsPrefix() throws {
+        let testCases: [(clientId: String, expectedPrefix: String)] = [
+            (clientId: "x509_hash:", expectedPrefix: "x509_hash"),
+            (clientId: "x509_san_dns:", expectedPrefix: "x509_san_dns"),
+            (clientId: "redirect_uri:", expectedPrefix: "redirect_uri"),
+            (clientId: "decentralized_identifier:", expectedPrefix: "decentralized_identifier")
+        ]
+
+        for testCase in testCases {
+            XCTAssertEqual(
+                testCase.expectedPrefix,
+                try extractClientIdPrefix(authorizationRequestParams: [AuthorizationRequestFieldConstants.clientId: testCase.clientId]),
+                testCase.clientId
+            )
+            XCTAssertEqual("", extractClientIdPartOnly(testCase.clientId), testCase.clientId)
+        }
+        XCTAssertEqual("pre-registered", try extractClientIdPrefix(authorizationRequestParams: [AuthorizationRequestFieldConstants.clientId: "unknown-prefix:"]))
+    }
+
+    func testX509ClientIdWithAnEmptyValueIsRejectedByItsX509HandlerWhenTrustedVerifierValidationIsDisabled() async throws {
+        let walletConfig = WalletConfig(validateTrustedVerifier: false)
+        let testCases: [(clientId: String, expectedMessage: String)] = [
+            (clientId: "x509_hash:", expectedMessage: "client_id must be x509_hash:<base64url-encoded SHA-256 hash of the leaf certificate>"),
+            (clientId: "x509_san_dns:", expectedMessage: "client_id must be x509_san_dns:<DNS name of the Verifier>")
+        ]
+
+        for testCase in testCases {
+            let handler = try getAuthorizationRequestHandler(
+                authorizationRequestParameters: [AuthorizationRequestFieldConstants.clientId: testCase.clientId],
+                walletConfig: walletConfig,
+                setResponseDispatchInfo: { _ in },
+                walletNonce: "mock-nonce",
+                networkManager: mockNetworkManager
+            )
+
+            XCTAssertFalse(handler is PreRegisteredSchemeAuthorizationRequestHandler, testCase.clientId)
+            await XCTAssertAsyncThrowsError(try await handler.handle(), testCase.clientId) { error in
+                assertOpenID4VPException(error,
+                                         expectedMessage: testCase.expectedMessage,
+                                         expectedCode: OpenID4VPErrorCodes.invalidRequest)
+            }
+        }
+    }
+
     func testFindSpecVersionUsingClientId(){
         let result1 = findSpecVersionUsingClientId(clientId: "decentralized_identifier:did:example#1", clientIdPrefix: ClientIdPrefix.decentralizedIdentifier.rawValue,  trustedVerifiers: [], checkSpecVersionInPreRegisteredList: true)
         let result3 = findSpecVersionUsingClientId(clientId: "did:example#1", clientIdPrefix: ClientIdScheme.did.rawValue, trustedVerifiers: [], checkSpecVersionInPreRegisteredList: true)

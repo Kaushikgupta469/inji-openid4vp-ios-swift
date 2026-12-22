@@ -22,6 +22,15 @@ class RedirectUriPrefixAuthorizationRequestHandler:  ClientIdPrefixBasedAuthoriz
         return ClientIdPrefix.redirectUri.rawValue
     }
     
+    override func validateClientId() throws {
+        guard !extractClientIdPartOnly(clientId).isEmpty else {
+            throw InvalidData(
+                message: "client_id must be \(ClientIdPrefix.redirectUri.rawValue):<redirect URI of the Verifier>",
+                className: className
+            )
+        }
+    }
+
     func isSignedRequestSupported() -> Bool {
         return false
     }
@@ -30,7 +39,7 @@ class RedirectUriPrefixAuthorizationRequestHandler:  ClientIdPrefixBasedAuthoriz
         return true
     }
     
-    func extractPublicKey(keyId: String?, algorithm: String) async throws -> PublicKeyType {
+    func extractPublicKey(algorithm: String, jwsHeader: [String: Any]) async throws -> PublicKeyType {
         throw UnsupportedOperationException(message: "Public key extraction is not supported for redirect_uri client_id_prefix", className: className)
     }
     
@@ -59,10 +68,16 @@ class RedirectUriPrefixAuthorizationRequestHandler:  ClientIdPrefixBasedAuthoriz
     }
 
     private func validateResponseUriMatchesClientId(authorizationRequestParameters: [String: Any]) throws {
+        let clientIdValue = extractClientIdPartOnly(authorizationRequestParameters[AuthorizationRequestFieldConstants.clientId] as? String ?? "")
+
+        if authorizationRequestParameters[AuthorizationRequestFieldConstants.responseUri] == nil {
+            self.authorizationRequestParameters[AuthorizationRequestFieldConstants.responseUri] = clientIdValue
+            return
+        }
+
         try validateAttribute(AuthorizationRequestFieldConstants.responseUri, values: self.authorizationRequestParameters)
 
         let responseUriValue = authorizationRequestParameters[AuthorizationRequestFieldConstants.responseUri]
-        let clientIdValue = extractClientIdPartOnly(authorizationRequestParameters[AuthorizationRequestFieldConstants.clientId] as? String ?? "")
 
         if responseUriValue as? String != clientIdValue {
             throw InvalidData(

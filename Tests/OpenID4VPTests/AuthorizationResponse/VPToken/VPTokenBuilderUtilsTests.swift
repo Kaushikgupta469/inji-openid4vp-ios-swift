@@ -203,4 +203,19 @@ final class VPTokenBuilderUtilsTests: XCTestCase {
         let result = try resolveMdocKeyAndAlg(sampleMdocFormat1)
         assertValidMdocKeyAndAlg(result)
     }
+
+    // MARK: - extractKeyReferenceAndAlg
+
+    func testExtractKeyReferenceAndAlgInfersTheAlgorithmFromTheCurveWhenAlgIsAbsent() throws {
+        // crv 1 is P-256, 6 is Ed25519, 7 is Ed448; the deviceKey has no alg (label 3)
+        let expectations: [(curve: UInt64, kty: UInt64, alg: String)] = [(1, 2, "ES256"), (6, 1, "EdDSA"), (7, 1, "EdDSA")]
+        for (curve, kty, expectedAlg) in expectations {
+            let deviceKey: CBOR = .map([1: .unsignedInt(kty), -1: .unsignedInt(curve)])
+            let mso: [CBOR: CBOR] = ["deviceKeyInfo": .map(["deviceKey": deviceKey])]
+
+            let result = try extractKeyReferenceAndAlg(fromMso: mso)
+
+            XCTAssertEqual(result.alg, expectedAlg, "crv \(curve)")
+        }
+    }
 }

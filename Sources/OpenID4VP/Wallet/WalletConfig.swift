@@ -13,7 +13,9 @@ public struct WalletConfig: Codable {
     let isPresentationDefinitionUriSupported: Bool
     let trustedVerifiers: [Verifier]
     let validateTrustedVerifier: Bool
-    
+    let verifierTrustAnchors: [String]
+    let skipResponseUriHostMatch: Bool
+
     enum CodingKeys: String, CodingKey {
         case vpFormatsSupported = "vp_formats_supported"
         case clientIdPrefixesSupported = "client_id_prefixes_supported"
@@ -24,6 +26,8 @@ public struct WalletConfig: Codable {
         case presentationDefinitionUriSupported = "presentation_definition_uri_supported"
         case trustedVerifiers = "trusted_verifiers"
         case validateTrustedVerifier = "validate_trusted_verifier"
+        case verifierTrustAnchors = "verifier_trust_anchors"
+        case skipResponseUriHostMatch = "skip_response_uri_host_match"
     }
     
     public init(
@@ -35,7 +39,9 @@ public struct WalletConfig: Codable {
         responseTypesSupported: [ResponseType] = WalletConfigDefaults.responseTypesSupported,
         isPresentationDefinitionUriSupported: Bool = WalletConfigDefaults.presentationDefinitionUriSupported,
         trustedVerifiers: [Verifier] = WalletConfigDefaults.trustedVerifiers,
-        validateTrustedVerifier: Bool = WalletConfigDefaults.validateTrustedVerifier
+        validateTrustedVerifier: Bool = WalletConfigDefaults.validateTrustedVerifier,
+        verifierTrustAnchors: [String] = WalletConfigDefaults.verifierTrustAnchors,
+        skipResponseUriHostMatch: Bool = WalletConfigDefaults.skipResponseUriHostMatch
     ) {
         self.vpFormatsSupported = vpFormatsSupported
         self.clientIdPrefixesSupported = clientIdPrefixesSupported
@@ -46,6 +52,8 @@ public struct WalletConfig: Codable {
         self.isPresentationDefinitionUriSupported = isPresentationDefinitionUriSupported
         self.trustedVerifiers = trustedVerifiers
         self.validateTrustedVerifier = validateTrustedVerifier
+        self.verifierTrustAnchors = verifierTrustAnchors
+        self.skipResponseUriHostMatch = skipResponseUriHostMatch
     }
     
     public init(from decoder: Decoder) throws {
@@ -59,6 +67,8 @@ public struct WalletConfig: Codable {
         self.isPresentationDefinitionUriSupported = try container.decodeIfPresent(Bool.self, forKey: .presentationDefinitionUriSupported) ?? WalletConfigDefaults.presentationDefinitionUriSupported
         self.trustedVerifiers = try container.decodeIfPresent([Verifier].self, forKey: .trustedVerifiers) ?? WalletConfigDefaults.trustedVerifiers
         self.validateTrustedVerifier = try container.decodeIfPresent(Bool.self, forKey: .validateTrustedVerifier) ?? WalletConfigDefaults.validateTrustedVerifier
+        self.verifierTrustAnchors = try container.decodeIfPresent([String].self, forKey: .verifierTrustAnchors) ?? WalletConfigDefaults.verifierTrustAnchors
+        self.skipResponseUriHostMatch = try container.decodeIfPresent(Bool.self, forKey: .skipResponseUriHostMatch) ?? WalletConfigDefaults.skipResponseUriHostMatch
     }
     
     private static func parseVPFormatsSupported(from container: KeyedDecodingContainer<CodingKeys>) throws -> [VPFormatType: VPFormatSupported] {
@@ -117,7 +127,9 @@ public struct WalletConfig: Codable {
                 }
                 walletMetadata[WalletMetadataConstants.presentationDefinitionUriSupported] = isPresentationDefinitionUriSupported
                 walletMetadata[MetadataConstants.vpFormatsSupported] = vpFormats
-                walletMetadata[WalletMetadataConstants.clientIdSchemesSupported] = clientIdPrefixesSupported.map { ClientIdPrefix.toClientIdScheme($0) }
+                walletMetadata[WalletMetadataConstants.clientIdSchemesSupported] = try clientIdPrefixesSupported
+                    .filter { $0 != .x509Hash && $0 != .x509SanDns }
+                    .map { try ClientIdPrefix.toClientIdScheme($0) }
                 if let requestObjectSigningAlgValuesSupported = requestObjectSigningAlgValuesSupported {
                     walletMetadata[WalletMetadataConstants.requestObjectSigningAlgValuesSupported] = requestObjectSigningAlgValuesSupported.map { $0.rawValue }
                 }
@@ -167,6 +179,8 @@ public struct WalletConfig: Codable {
         try container.encode(isPresentationDefinitionUriSupported, forKey: .presentationDefinitionUriSupported)
         try container.encode(trustedVerifiers, forKey: .trustedVerifiers)
         try container.encode(validateTrustedVerifier, forKey: .validateTrustedVerifier)
+        try container.encode(verifierTrustAnchors, forKey: .verifierTrustAnchors)
+        try container.encode(skipResponseUriHostMatch, forKey: .skipResponseUriHostMatch)
     }
 }
 
@@ -180,10 +194,10 @@ struct WalletConfigDefaults {
     ]
     
     @usableFromInline
-    static let clientIdPrefixesSupported: [ClientIdPrefix] = [.preRegistered, .redirectUri, .decentralizedIdentifier]
+    static let clientIdPrefixesSupported: [ClientIdPrefix] = [.preRegistered, .redirectUri, .decentralizedIdentifier, .x509Hash, .x509SanDns]
     
     @usableFromInline
-    static let requestObjectSigningAlgValuesSupported: [SignatureAlgorithm] = [.edDsa]
+    static let requestObjectSigningAlgValuesSupported: [SignatureAlgorithm] = [.edDsa, .es256]
     
     @usableFromInline
     static let authorizationEncryptionAlgValuesSupported: [EncryptionAlgorithm] = [.ecdhES]
@@ -202,4 +216,10 @@ struct WalletConfigDefaults {
     
     @usableFromInline
     static let validateTrustedVerifier: Bool = true
+    
+    @usableFromInline
+    static let verifierTrustAnchors: [String] = []
+    
+    @usableFromInline
+    static let skipResponseUriHostMatch: Bool = false
 }

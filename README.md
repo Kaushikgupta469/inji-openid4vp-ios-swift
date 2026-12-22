@@ -60,11 +60,13 @@ Build OpenID4VP capabilities faster with a library designed to remove protocol c
 | — pre-registered                              |     ✅     |      ✅      | Validated via `WalletConfig.trustedVerifiers`                                                                                                                |
 | — redirect_uri                                |     ✅     |      ✅      |                                                                                                                                                              |
 | — decentralized_identifier                    | ✅ (`did`) |      ✅      |                                                                                                                                                              |
+| — x509_hash                                   |     ❌     |      ✅      | Validated via the `x5c` certificate chain and `WalletConfig.verifierTrustAnchors` |
+| — x509_san_dns                                |     ❌     |      ✅      | Validated via the `x5c` certificate chain and `WalletConfig.verifierTrustAnchors`; `response_uri` must be on the client_id DNS name |
 | **Authorization Request Delivery**            |           |             | Per [RFC 9101](https://www.rfc-editor.org/info/rfc9101/#name-authorization-request)                                                                          |
 | — By value (signed request)                   |     ✅     |      ✅      |                                                                                                                                                              |
 | — By value (unsigned request)                 |     ✅     |      ✅      | Via URL-encoded parameters                                                                                                                                   |
 | — By reference (request_uri)                  |     ✅     |      ✅      | Fetched via HTTP GET/POST                                                                                                                                    |
-| — Request signing algorithms                  |     ✅     |      ✅      | Ed25519                                                                                                                                                      |
+| — Request signing algorithms                  |     ✅     |      ✅      | EdDSA (Ed25519) and ES256 (P-256) for `pre-registered`, `decentralized_identifier`, `x509_hash` and `x509_san_dns`                                          |
 | **Presentation Request**                      |           |             |                                                                                                                                                              |
 | — DCQL Query                                  |     ❌     |      ✅      |                                                                                                                                                              |
 | — Presentation Definition                     |     ✅     |      ❌      | By value or via `presentation_definition_uri`                                                                                                                |
@@ -99,6 +101,8 @@ Build OpenID4VP capabilities faster with a library designed to remove protocol c
 | `pre-registered`                      | depends ⚖️ on trusted Verifier configuration in WalletConfig | ✅                       | When `validateTrustedVerifier` is true, unsigned requests are allowed only if the pre-registered verifier's `allowUnsignedRequest` is true. Otherwise, unsigned requests are always allowed. For signed requests, the trusted verifier's `jwks_uri` is used for validation. |
 | `redirect_uri`                        | ✅                                                            | ❌                       | Signed request is not supported, since this client ID scheme mandates unsigned Authorization Request as per the specification. [(reference)](https://openid.net/specs/openid-4-verifiable-presentations-1_0-ID3.html#section-5.10.4-2.1)                                    |
 | `decentralized_identifier` (or `did`) | ❌                                                            | ✅                       | Only signed Authorization Requests are allowed. Requests can be sent by value or by reference, but must always be signed.                                                                                                                                                   |
+| `x509_hash`                           | ❌                                                            | ✅                       | Only signed Authorization Requests are allowed, by value or by reference. The request is verified with the key of the leaf certificate in the `x5c` header, whose SHA-256 hash must equal the Client Identifier. The `x5c` certificate chain must validate to one of `WalletConfig.verifierTrustAnchors`. [(reference)](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-5.9.3) |
+| `x509_san_dns`                        | ❌                                                            | ✅                       | Only signed Authorization Requests are allowed, by value or by reference. The Client Identifier is a DNS name, which must equal (case-insensitively, no wildcards, no Common Name fallback) a `dNSName` Subject Alternative Name of the leaf certificate in the `x5c` header. The request is verified with the key of that certificate, and the `x5c` certificate chain must validate to one of `WalletConfig.verifierTrustAnchors`. The `response_uri` must be an `https` URI on that DNS name. The validated certificate identity is returned in `AuthorizationRequest.certIdentity`. [(reference)](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-5.9.3) |
 
 **Note:**
 - All `By Reference` requests are fetched using HTTP GET / POST method and expected to be _**signed**_ JWT. 
@@ -161,7 +165,7 @@ When your wallet receives an authorization request, check for these parameters t
 
 ## Requirements
 
-- **Swift** 5.9 or later (see `Package.swift`)
+- **Swift** 6.1 or later (Xcode 16.3 or later), required by the pinned `swift-asn1` 1.7.x dependency (see `Package.swift`)
 - **iOS** 14.0 or later
 - **macOS** 12.0 or later
 
@@ -346,7 +350,7 @@ The library provides the following methods organized into different workflow pat
 
 #### Response Submission — Two Patterns Available
 
-**Option 1: Construct & Send (Recommended)** — SDK handles VP Response submission
+**Option 1: Construct & Send (Recommended   )** — SDK handles VP Response submission
 
 | Method                           | Purpose                                                                                                  | Returns            |
 |----------------------------------|----------------------------------------------------------------------------------------------------------|--------------------|
@@ -361,6 +365,39 @@ The library provides the following methods organized into different workflow pat
 | **`constructErrorInfo()`**  | Constructs an error response **without sending**. You handle VP Response submission. | `[String: Any]` |
 
 For detailed implementation guidance including wallet configuration, VP construction details, and step-by-step integration workflows, see the [Integration Guide](./docs/integration-guide.md).
+
+#### In-person mdoc presentation (ISO/IEC 18013-5)
+
+For proximity sharing there is no authorization request and no verifier URL: the session runs over a
+transport such as Bluetooth (for example Tuvali's `MdocPresenter`), and this library only builds the
+answer (`DeviceResponse`).
+
+| Method                                         | Purpose                                                                                                     | Returns                    |
+|------------------------------------------------|-------------------------------------------------------------------------------------------------------------|----------------------------|
+| **`MdocProximity.buildDeviceResponse()`**      | Builds a CBOR `DeviceResponse` for the given session, asking the wallet to sign device authentication.      | `Data` (CBOR DeviceResponse) |
+
+```swift
+let deviceResponse = try await MdocProximity.buildDeviceResponse(
+    sessionTranscriptBytes: request.sessionTranscript, // from the transport, unchanged
+    credentials: approvedMdocs,                        // base64url IssuerSigned, one per docType
+    sign: { input in
+        // input.holderKeyReference, input.signatureAlgorithm, input.dataToSign
+        try await wallet.sign(input.dataToSign, keyReference: input.holderKeyReference)
+    }
+)
+```
+
+- `sessionTranscriptBytes` are the SessionTranscriptBytes (tag 24 around the SessionTranscript)
+  exactly as the transport produced them; they are never decoded and re-encoded.
+- `credentials` are `IssuerSigned` mdocs as `[Data]` (CBOR) or `[String]` (base64url). Reduce each
+  to the approved elements before calling; every kept item is checked against its MSO digest.
+- `sign` receives one `MdocSigningInput` per document and must return the raw signature.
+  An error thrown by `sign` fails the call unchanged.
+- The response has `version` `"1.0"`, the documents, and `status` 0. Send it through the transport;
+  nothing is sent by this library.
+- Throws `InvalidData` when a credential is not valid CBOR or base64url, its MSO has no docType,
+  a kept item does not match its digest, two credentials share a docType, or a signature has the
+  wrong length.
 
 ---
 

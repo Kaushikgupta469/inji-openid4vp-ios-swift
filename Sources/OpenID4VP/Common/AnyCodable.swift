@@ -13,6 +13,14 @@ public struct AnyCodable: Codable {
         }
     }
 
+    var isNull: Bool {
+        if value is NSNull {
+            return true
+        }
+        let mirror = Mirror(reflecting: value)
+        return mirror.displayStyle == .optional && mirror.children.isEmpty
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
@@ -39,14 +47,7 @@ public struct AnyCodable: Codable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
-        // Handle NSNull and Swift nil-wrapped-as-Any
-        if value is NSNull {
-            try container.encodeNil()
-            return
-        }
-        // Mirror check for Optional<Any>.none wrapped as Any
-        let mirror = Mirror(reflecting: value)
-        if mirror.displayStyle == .optional && mirror.children.isEmpty {
+        if isNull {
             try container.encodeNil()
             return
         }

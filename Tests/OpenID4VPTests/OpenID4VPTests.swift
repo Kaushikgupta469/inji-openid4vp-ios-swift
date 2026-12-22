@@ -299,6 +299,34 @@ class OpenID4VPTests: XCTestCase {
         }
     }
 
+    // client_id_prefix = x509_hash / x509_san_dns with an empty value must not fall back to pre-registered
+    func testAuthenticateVerifierRejectsAnX509ClientIdWithAnEmptyValueWhenClientValidationIsFalse() async {
+        openID4VP = OpenID4VP(
+            traceabilityId: "AXESWSAW123",
+            networkManager: mockNetworkManager,
+            walletConfig: WalletConfig(validateTrustedVerifier: false),
+            nonceProvider: MockNonceProvider()
+        )
+        let testCases: [(clientId: String, expectedMessage: String)] = [
+            (clientId: "x509_hash:", expectedMessage: "client_id must be x509_hash:<base64url-encoded SHA-256 hash of the leaf certificate>"),
+            (clientId: "x509_san_dns:", expectedMessage: "client_id must be x509_san_dns:<DNS name of the Verifier>")
+        ]
+
+        for testCase in testCases {
+            let urlEncodedRequest = "openid4vp://authorize?client_id=\(testCase.clientId)&request_uri=\(requestUri.absoluteString)"
+            await XCTAssertAsyncThrowsError(try await openID4VP.authenticateVerifier(urlEncodedAuthorizationRequest: urlEncodedRequest), testCase.clientId) { error in
+                assertOpenID4VPException(error, expectedMessage: testCase.expectedMessage, expectedCode: OpenID4VPErrorCodes.invalidRequest)
+            }
+
+            let requestParameters: [String: Any] = ["client_id": testCase.clientId, "request_uri": requestUri.absoluteString]
+            await XCTAssertAsyncThrowsError(try await openID4VP.authenticateVerifier(authorizationRequest: requestParameters), testCase.clientId) { error in
+                assertOpenID4VPException(error, expectedMessage: testCase.expectedMessage, expectedCode: OpenID4VPErrorCodes.invalidRequest)
+            }
+        }
+
+        XCTAssertTrue(mockNetworkManager.recordedRequests.isEmpty, "The request_uri must not be fetched for an invalid client_id")
+    }
+
     // client_id_prefix = redirect_uri, Client id validation is false
     func testReturnDataForValidRequestWhenClientValidationIsFalse() async {
         let decoded: Any?
@@ -506,6 +534,39 @@ class OpenID4VPTests: XCTestCase {
             assertOpenID4VPException(
                 error,
                 expectedMessage: "Invalid Input: dcql_query->credentials value cannot be empty or null",
+                expectedCode: OpenID4VPErrorCodes.invalidRequest
+            )
+        }
+
+        let recordedRequest = mockNetworkManager.recordedRequests[responseUri]
+        XCTAssertNotNil(recordedRequest)
+        XCTAssertNotNil(recordedRequest?.requestBody?["response"])
+        XCTAssertNil(recordedRequest?.requestBody?["error"])
+        XCTAssertNil(recordedRequest?.requestBody?["error_description"])
+    }
+
+    func testAuthenticateVerifierSendsErrorWhenMdocDoctypeValueIsNullSpecV1() async {
+        let invalidDcqlQueryRequest = createUrlEncodedAuthorizationRequest(
+            requestParams: mergeMaps(
+                authorizationRequestParamsWithValue,
+                preRegisteredSchemeClientIdParameters,
+                [
+                    AuthorizationRequestFieldConstants.responseMode: ResponseMode.directPostJwt.rawValue,
+                    AuthorizationRequestFieldConstants.dcqlQuery: #"{"credentials":[{"id":"mdl","format":"mso_mdoc","meta":{"doctype_value":null},"claims":[{"path":["org.iso.18013.5.1","family_name"]}]}]}"#,
+                    AuthorizationRequestFieldConstants.clientMetadata: clientMetadataSpecVersion1
+                ]
+            ),
+            clientIdPrefix: .preRegistered,
+            specVersion: .v1
+        )
+        mockNetworkManager.setMockResponse(for: responseUri, responseBody: "{\"message\":\"Some additional info\"}")
+
+        await XCTAssertAsyncThrowsError(
+            try await openID4VP.authenticateVerifier(urlEncodedAuthorizationRequest: invalidDcqlQueryRequest)
+        ) { error in
+            assertOpenID4VPException(
+                error,
+                expectedMessage: "meta.doctype_value must not be null",
                 expectedCode: OpenID4VPErrorCodes.invalidRequest
             )
         }

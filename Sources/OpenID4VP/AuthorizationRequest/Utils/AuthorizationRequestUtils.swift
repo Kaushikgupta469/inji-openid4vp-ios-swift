@@ -107,6 +107,22 @@ func getAuthorizationRequestHandler(authorizationRequestParameters: [String:Any]
                                                             setResponseDispatchInfo: setResponseDispatchInfo,
                                                             walletNonce: walletNonce,
                                                             networkManager: networkManager)
+    case ClientIdPrefix.x509Hash.rawValue:
+        return X509HashPrefixAuthorizationRequestHandler(clientId: clientId,
+                                                         specVersion: specVersion,
+                                                         authorizationRequestParameters: authorizationRequestParameters,
+                                                         walletConfig: walletConfig,
+                                                         setResponseDispatchInfo: setResponseDispatchInfo,
+                                                         walletNonce: walletNonce,
+                                                         networkManager: networkManager)
+    case ClientIdPrefix.x509SanDns.rawValue:
+        return X509SanDnsPrefixAuthorizationRequestHandler(clientId: clientId,
+                                                           specVersion: specVersion,
+                                                           authorizationRequestParameters: authorizationRequestParameters,
+                                                           walletConfig: walletConfig,
+                                                           setResponseDispatchInfo: setResponseDispatchInfo,
+                                                           walletNonce: walletNonce,
+                                                           networkManager: networkManager)
     default:
         // If the client ID prefix is unrecognized, fallback to pre-registered scheme handler
         return PreRegisteredSchemeAuthorizationRequestHandler(clientId: clientId,
@@ -168,7 +184,7 @@ func extractClientIdPrefix(authorizationRequestParams: [String:Any]) throws -> S
     try validateAttribute(AuthorizationRequestFieldConstants.clientId, values: authorizationRequestParams)
     let clientId = authorizationRequestParams[AuthorizationRequestFieldConstants.clientId] as? String ?? ""
     
-    let components = clientId.split(separator: ":", maxSplits: 1)
+    let components = clientId.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         
     if components.count > 1 {
         let prefix = String(components[0])
@@ -183,7 +199,7 @@ func extractClientIdPrefix(authorizationRequestParams: [String:Any]) throws -> S
 }
 
 public func extractClientIdPartOnly(_ clientIdWithClientIdPrefixAttached: String) -> String {
-    let components = clientIdWithClientIdPrefixAttached.split(separator: ":", maxSplits: 1)
+    let components = clientIdWithClientIdPrefixAttached.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
     if components.count > 1 {
         let clientIdPrefix = String(components[0])
         // DID client_id_prefix will have the client id itself with did prefix, example - did:example:123#1. So there will not be additional prefix stating client_id_prefix for Spec version Draft 23
